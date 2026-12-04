@@ -37,6 +37,21 @@ def test_retry_backoff_and_reject_bad_cache(tmp_path,monkeypatch):
     with pytest.raises(HTTPError):fetch_hour(HOUR,tmp_path)
     assert len(calls)==3 and not list(tmp_path.glob('*.bi5'))
 
+def test_retry_after_is_honored_or_stops_instead_of_retrying_early(tmp_path,monkeypatch):
+    waits=[];calls=[]
+    def limited(*args,**kwargs):
+        calls.append(1);raise HTTPError('https://provider',429,'Limited',{'Retry-After':'2'},None)
+    monkeypatch.setattr('tradinglab.dukascopy.urlopen',limited)
+    monkeypatch.setattr('tradinglab.dukascopy.time.sleep',waits.append)
+    with pytest.raises(HTTPError):fetch_hour(HOUR,tmp_path)
+    assert len(calls)==3 and waits==[2.,2.]
+    calls.clear();waits.clear()
+    def long_pause(*args,**kwargs):
+        calls.append(1);raise HTTPError('https://provider',429,'Limited',{'Retry-After':'3600'},None)
+    monkeypatch.setattr('tradinglab.dukascopy.urlopen',long_pause)
+    with pytest.raises(HTTPError):fetch_hour(HOUR,tmp_path)
+    assert len(calls)==1 and not waits
+
 def test_offline_requires_cache_and_detects_changes(tmp_path,monkeypatch):
     with pytest.raises(FileNotFoundError):acquire(HOUR,1,'1000',tmp_path,offline=True)
     raw=tmp_path/'raw';raw.mkdir(exist_ok=True);file=raw/'20240115T08.bi5';file.write_bytes(blob())

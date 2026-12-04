@@ -36,11 +36,12 @@ class Store:
         return conn.execute(query.replace('?', '%s') if self.pg else query, args)
 
     def migrate(self):
-        script = (Path(__file__).resolve().parents[2]/'migrations/001_research_jobs.sql').read_text()
-        script = '\n'.join(line for line in script.splitlines() if not line.lstrip().startswith('--'))
-        with self.connection() as conn:
-            for statement in script.split(';'):
-                if statement.strip(): conn.execute(statement)
+        for path in sorted((Path(__file__).resolve().parents[2]/'migrations').glob('*.sql')):
+            script = '\n'.join(line for line in path.read_text().splitlines()
+                               if not line.lstrip().startswith('--'))
+            with self.connection() as conn:
+                for statement in script.split(';'):
+                    if statement.strip(): conn.execute(statement)
 
     def health(self):
         with self.connection() as conn:

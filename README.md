@@ -2,6 +2,8 @@
 
 Early development: a sample-data web workspace and backend-connected synthetic research lab. Python API and worker, PostgreSQL in Docker Compose, and a paper-only Rust validator under development. No broker or LLM is connected; no real orders are enabled.
 
+For the current implementation inventory, verification limits and phased backend tasks, start with the [repository audit dated 4 December 2026](REPOSITORY-AUDIT.md). Older roadmap and completion records include historical statuses; the audit distinguishes connected gold candle research from the separate market-data, tick-replay and upstream-verification CLIs.
+
 ## Start development
 
 See [DEVELOPMENT.md](DEVELOPMENT.md) for Docker Compose and local Python setup, verification results and limitations.
@@ -25,6 +27,7 @@ Run that SSH command on your own computer, substituting your key, instance user 
 
 ## Project references
 
+- [Paper integration reliability](BROKER-INTEGRATIONS.md): durable order idempotency, retries/circuits, event recovery and offline/EC2 tests; no live broker connected.
 - [Roadmap](ROADMAP.md): milestones and acceptance gates.
 - [Work queue](WORK-QUEUE.md): next tasks and known blockers.
 - [Architecture](SYSTEM-BLUEPRINT.md): responsibilities and build/reuse decisions.

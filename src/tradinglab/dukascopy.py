@@ -5,6 +5,8 @@ import io
 import json
 import lzma
 import math
+import random
+from email.utils import parsedate_to_datetime
 from datetime import datetime,timedelta,timezone
 from decimal import Decimal
 from pathlib import Path
@@ -12,10 +14,32 @@ import struct
 import time
 from urllib.request import Request,urlopen
 from urllib.error import HTTPError,URLError
+from tradinglab.integrations.reliability import emit
 
 BASE='https://datafeed.dukascopy.com/datafeed/XAUUSD'
 MAX_COMPRESSED=5_000_000
 MAX_RAW=40_000_000
+
+def _retry_wait(error,attempt,started):
+    """Bounded public GET retry; never log response bodies or arbitrary errors."""
+    if attempt==2:return False
+    retry_after=0.
+    if isinstance(error,HTTPError):
+        if error.code not in (429,500,502,503,504):return False
+        header=error.headers.get('Retry-After') if error.headers else None
+        if header is not None:
+            try:
+                try:retry_after=float(header)
+                except ValueError:retry_after=(parsedate_to_datetime(header)-datetime.now(timezone.utc)).total_seconds()
+                if not math.isfinite(retry_after):return False
+                retry_after=max(0.,retry_after)
+            except (ValueError,TypeError,OverflowError):return False
+    delay=max(retry_after,min(4.,2**attempt)*random.random())
+    if time.monotonic()-started+delay>=90:return False
+    emit('retry_scheduled',provider='dukascopy-public',operation='historical_get',attempt=attempt+1,
+         delay_seconds=delay,code='rate_limited' if isinstance(error,HTTPError) and error.code==429 else 'temporarily_unavailable')
+    time.sleep(delay)
+    return True
 
 def hour_url(hour):
     if hour.tzinfo is None or hour.utcoffset()!=timedelta(0) or hour.minute or hour.second or hour.microsecond:
@@ -44,17 +68,16 @@ def fetch_hour(hour,cache,offline=False):
     if path.exists():data=path.read_bytes();origin='cache'
     else:
         if offline:raise FileNotFoundError('Offline cache missing: '+str(path))
+        started=time.monotonic()
         for attempt in range(3):
             try:
                 with urlopen(Request(url,headers={'User-Agent':'TradingMachineResearch/0.1'}),timeout=30) as response:
                     data=response.read(MAX_COMPRESSED+1)
                 break
             except HTTPError as exc:
-                if exc.code not in (429,500,502,503,504) or attempt==2:raise
-                time.sleep(2**attempt)
-            except (URLError,TimeoutError):
-                if attempt==2:raise
-                time.sleep(2**attempt)
+                if not _retry_wait(exc,attempt,started):raise
+            except (URLError,TimeoutError) as exc:
+                if not _retry_wait(exc,attempt,started):raise
         origin='download'
         if len(data)>MAX_COMPRESSED:raise ValueError('Compressed response too large')
         decode(data,hour,1)  # Structural validation before an HTTP error page can poison the cache.
